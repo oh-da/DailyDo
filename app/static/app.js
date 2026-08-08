@@ -1,6 +1,8 @@
 /* Daily Desk — the manager's dashboard and the invitee's availability page.
-   One page, two screens, rendered from the state the Python server keeps in
-   app/data/*.csv. Markup and inline styles are the design's, unchanged. */
+   One page, two roles: / is the desk, /invite?t=<token> is one invitee's
+   personal page and gets an invitee-scoped snapshot from the server. All the
+   scheduling arithmetic lives on the server; this file only renders it.
+   Markup and inline styles are the design's, unchanged where possible. */
 (() => {
   "use strict";
 
@@ -16,22 +18,30 @@
     { v: "no", label: "לא" }
   ];
   const RANK_LABELS = ["הכי טוב לכולם", "חלופה שנייה", "חלופה שלישית"];
+  const DURATIONS = [30, 45, 60];
 
   const BRAND = "לוח היום";
-  const DATELINE = "יום ראשון, 9 באוגוסט 2026 · יעל ברק · תל אביב";
-  const MEETING_TITLE = "סקירת התחזית לרבעון ג׳";
-  const MEETING_SUB = "מאת יעל ברק · 45 דקות · שעון ישראל · סמנו כל מועד שמתאים לכם";
   const GROUPING = "פרויקט";   // "פרויקט" | "דחיפות"
   const SHOW_COMPLETED = true;
+  const POLL_MS = 3000;
+
+  // An invitee link carries its token in the query string; no token = desk.
+  const TOKEN = new URLSearchParams(location.search).get("t") || "";
 
   // ── state ──────────────────────────────────────────────────────────────────
   let data = null;          // the server's snapshot
+  let lastRaw = "";         // serialized snapshot, to skip no-op re-renders
   const view = {            // screen-local, never persisted
-    screen: "desk",
     day: 0,
-    votes: {},
-    dialog: null,
-    draft: { id: null, title: "", ctx: "", proj: "fc", pri: 2, day: 0 }
+    votes: {},              // the invitee's selections (may be ahead of the server)
+    votesReady: false,
+    name: "",
+    nameReady: false,
+    dialog: null,           // "task" | "add" | "meet"
+    draft: { id: null, title: "", ctx: "", proj: "fc", pri: 2, day: 0 },
+    meetDraft: { title: "", duration: 45 },
+    mdraft: {},             // per-draft-meeting inputs: {mid: {day, time, invitee}}
+    flash: ""
   };
 
   const root = document.getElementById("root");
@@ -45,12 +55,27 @@
     fg: on ? (accent2 ? "var(--color-accent-2-700)" : "var(--color-accent-700)") : "var(--color-neutral-700)"
   });
 
+  const mdraft = mid => (view.mdraft[mid] || (view.mdraft[mid] = { day: 0, time: "", invitee: "" }));
+
   // ── server ─────────────────────────────────────────────────────────────────
+  const stateUrl = () => "/api/state" + (TOKEN ? "?t=" + encodeURIComponent(TOKEN) : "");
+
+  function adopt(body) {
+    data = body;
+    lastRaw = JSON.stringify(body);
+    // The invitee's local selections survive refreshes; the server's saved
+    // votes seed them only once, on first load.
+    if (data.role === "invitee") {
+      if (!view.votesReady) { view.votes = { ...data.me.votes }; view.votesReady = true; }
+      if (!view.nameReady) { view.name = data.me.name; view.nameReady = true; }
+    }
+  }
+
   async function load() {
-    const res = await fetch("/api/state");
-    if (!res.ok) throw new Error("state " + res.status);
-    data = await res.json();
-    view.votes = { ...data.guestVotes };
+    const res = await fetch(stateUrl());
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(body.error || ("state " + res.status));
+    adopt(body);
     render();
   }
 
@@ -60,70 +85,66 @@
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body || {})
     });
-    if (!res.ok) throw new Error(path + " " + res.status);
-    data = await res.json();
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      view.flash = payload.error || (path + " " + res.status);
+      return render();
+    }
+    view.flash = "";
+    adopt(payload);
     render();
   }
 
   const saveAvailability = extra => send("/api/availability", {
-    guestName: data.guestName,
+    token: TOKEN,
+    name: view.name,
     votes: view.votes,
     ...extra
   });
 
-  // ── ranking ────────────────────────────────────────────────────────────────
-  // Same arithmetic as the design: a "yes" is worth two, a "maybe" one, and the
-  // guest's own answers only count once they have been sent.
-  function scored() {
-    const answered = data.others + (data.submitted ? 1 : 0);
-    return data.slots.map(s => {
-      const v = data.submitted ? view.votes[s.id] : null;
-      const yes = s.yes + (v === "yes" ? 1 : 0);
-      const maybe = s.maybe + (v === "maybe" ? 1 : 0);
-      const no = v === "no" ? s.no.concat([data.guestName || "אורח"]) : s.no;
-      return { ...s, yes, maybe, no, answered, score: yes * 2 + maybe };
-    }).sort((a, b) => b.score - a.score);
+  // Answers arrive from other browsers too, so keep the snapshot fresh.
+  async function poll() {
+    if (document.hidden || view.dialog) return;
+    try {
+      const res = await fetch(stateUrl());
+      if (!res.ok) return;
+      const body = await res.json();
+      const raw = JSON.stringify(body);
+      if (raw === lastRaw) return;
+      data = body;
+      lastRaw = raw;
+      render();
+    } catch (_) { /* transient; the next tick retries */ }
   }
-
-  function rankedVals() {
-    return scored().slice(0, 3).map((s, i) => {
-      const pct = Math.round(((s.yes * 2 + s.maybe) / (s.answered * 2)) * 100);
-      const note = s.no.length
-        ? "לא מתאים ל" + s.no.join(" ול") + (s.maybe ? " · " + s.maybe + " עדיין בסימן שאלה" : "")
-        : (s.maybe ? s.maybe + " בסימן שאלה, אף אחד לא חסום" : "כולם פנויים");
-      return {
-        rankLabel: RANK_LABELS[i],
-        rankFg: i === 0 ? "var(--color-accent-2-700)" : "var(--color-neutral-600)",
-        whenDay: s.day,
-        whenRange: s.range,
-        size: i === 0 ? "30px" : "22px",
-        weight: i === 0 ? "700" : "400",
-        countLine: s.yes + " מתוך " + s.answered + " מתאים",
-        pct: pct + "%",
-        barBg: i === 0 ? "var(--color-accent-2)" : "var(--color-accent)",
-        note
-      };
-    });
-  }
+  setInterval(poll, POLL_MS);
 
   // ── rendering ──────────────────────────────────────────────────────────────
   function masthead() {
-    const screenName = view.screen === "desk" ? "תצוגת מנהלת" : "תצוגת מוזמן";
+    const invitee = data.role === "invitee";
+    const preview = invitee ? null : previewLink();
     return `
   <div style="border-top:6px solid var(--color-text)"></div>
   <div style="display:flex;align-items:baseline;justify-content:space-between;gap:30px;padding:8px 0">
-    <div style="font-size:14px;letter-spacing:0.06em">${esc(DATELINE)}</div>
-    <div style="font-size:14px;letter-spacing:0.06em;color:var(--color-neutral-700)">${esc(screenName)}</div>
+    <div style="font-size:14px;letter-spacing:0.06em">${esc(data.dateline)}</div>
+    <div style="font-size:14px;letter-spacing:0.06em;color:var(--color-neutral-700)">${invitee ? "תצוגת מוזמן" : "תצוגת מנהלת"}</div>
   </div>
   <div style="border-top:1px solid var(--color-text)"></div>
 
   <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:30px;flex-wrap:wrap;padding:20px 0 30px">
-    <h1 style="margin:0;font-size:60px;line-height:0.95;letter-spacing:-0.01em;font-weight:900">${esc(BRAND)}</h1>
+    <h1 style="margin:0;font-size:60px;line-height:0.95;letter-spacing:-0.01em;font-weight:900">${esc(BRAND)}</h1>${invitee ? "" : `
     <div style="display:flex;gap:10px;align-items:center">
-      <button class="btn btn-ghost" data-act="screen" data-screen="desk" style="font-weight:${view.screen === "desk" ? "700" : "400"}">לוח היום</button>
-      <button class="btn btn-ghost" data-act="screen" data-screen="invite" style="font-weight:${view.screen === "invite" ? "700" : "400"}">עמוד הזמינות</button>
-    </div>
-  </div>`;
+      <button class="btn btn-ghost" style="font-weight:700">לוח היום</button>${preview ? `
+      <a class="btn btn-ghost" href="${esc(preview)}">עמוד הזמינות</a>` : ""}
+    </div>`}
+  </div>${view.flash ? `
+  <div style="margin:0 0 20px;padding:10px 16px;border:1px solid var(--color-accent-2-700);background:var(--color-accent-2-100);color:var(--color-accent-2-700);font-size:16px">${esc(view.flash)}</div>` : ""}`;
+  }
+
+  function previewLink() {
+    const mt = (data.meetings || []).find(m => m.status !== "draft");
+    if (!mt || !mt.invitees.length) return null;
+    const inv = mt.invitees.find(v => !v.submitted) || mt.invitees[0];
+    return inv.link;
   }
 
   function dayRail() {
@@ -185,22 +206,38 @@
   }
 
   function agendaList() {
-    return data.agenda[view.day].map(a => {
-      const settled = a.pending && data.locked;
-      return `
+    return data.agenda[view.day].map(a => `
               <div style="display:grid;grid-template-columns:60px 1fr;gap:15px;align-items:baseline;padding:11px 0;border-top:1px solid var(--color-divider)">
                 <div style="font-size:16px;font-variant-numeric:tabular-nums;color:var(--color-neutral-600);direction:ltr;text-align:right">${esc(a.time)}</div>
                 <div>
-                  <div style="font-size:21px;line-height:1.25;color:${a.quiet ? "var(--color-neutral-500)" : "var(--color-text)"};font-style:${a.pending && !data.locked ? "italic" : "normal"}">${esc(settled ? MEETING_TITLE + " — נקבע" : a.title)}</div>
-                  <div style="font-size:15px;color:var(--color-neutral-600);margin-top:2px">${esc(settled ? "אושר · כל המשתתפים פנויים" : a.who)}</div>
+                  <div style="font-size:21px;line-height:1.25;color:${a.quiet ? "var(--color-neutral-500)" : "var(--color-text)"};font-style:${a.pending ? "italic" : "normal"}">${esc(a.title)}</div>
+                  <div style="font-size:15px;color:var(--color-neutral-600);margin-top:2px">${esc(a.who)}</div>
                 </div>
-              </div>`;
-    }).join("");
+              </div>`).join("");
   }
 
-  function rankedList(indent) {
+  // mt is any object with {slots, ranked}: a desk meeting or the invitee snapshot.
+  function rankedVals(mt) {
+    const byId = {};
+    mt.slots.forEach(s => { byId[s.id] = s; });
+    return mt.ranked.slice(0, 3).map(id => byId[id]).filter(Boolean).map((s, i) => ({
+      rankLabel: RANK_LABELS[i],
+      rankFg: i === 0 ? "var(--color-accent-2-700)" : "var(--color-neutral-600)",
+      whenDay: s.dayLabel,
+      whenRange: s.range,
+      size: i === 0 ? "30px" : "22px",
+      weight: i === 0 ? "700" : "400",
+      countLine: s.countLine,
+      pct: s.pct + "%",
+      barBg: i === 0 ? "var(--color-accent-2)" : "var(--color-accent)",
+      note: s.note,
+      noteFg: s.conflict ? "var(--color-accent-2-700)" : "var(--color-neutral-700)"
+    }));
+  }
+
+  function rankedList(mt, indent) {
     const pad = " ".repeat(indent);
-    return rankedVals().map(r => `
+    return rankedVals(mt).map(r => `
 ${pad}<div style="padding-top:12px;border-top:1px solid var(--color-divider)">
 ${pad}  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
 ${pad}    <div style="font-size:13px;letter-spacing:0.14em;color:${r.rankFg};font-weight:700">${esc(r.rankLabel)}</div>
@@ -210,17 +247,88 @@ ${pad}  <div style="font-size:${r.size};line-height:1.2;margin-top:4px;font-weig
 ${pad}  <div style="height:6px;background:var(--color-neutral-200);margin-top:8px">
 ${pad}    <div style="height:6px;width:${r.pct};background:${r.barBg}"></div>
 ${pad}  </div>
-${pad}  <div style="font-size:15px;color:var(--color-neutral-700);margin-top:6px">${esc(r.note)}</div>
+${pad}  <div style="font-size:15px;color:${r.noteFg};margin-top:6px">${esc(r.note)}</div>
 ${pad}</div>`).join("");
+  }
+
+  function inviteeRows(mt) {
+    return mt.invitees.map(v => `
+              <div style="display:flex;gap:10px;align-items:baseline;justify-content:space-between;padding:6px 0;border-top:1px solid var(--color-divider)">
+                <div style="font-size:15px">${esc(v.name)} <span style="font-size:13px;color:${v.submitted ? "var(--color-accent-700)" : "var(--color-accent-2-700)"}">· ${v.submitted ? "ענה" : "טרם ענה"}</span></div>
+                <div style="display:flex;gap:8px">
+                  <a style="font-size:13px" href="${esc(v.link)}">פתיחה</a>
+                  <button data-act="copy" data-link="${esc(v.link)}" style="background:none;border:none;padding:0;cursor:pointer;font-size:13px;color:var(--color-accent-700);font-family:inherit">העתקת קישור</button>
+                </div>
+              </div>`).join("");
+  }
+
+  function meetingPanel(mt) {
+    if (mt.status === "draft") return draftPanel(mt);
+    const buttons = mt.status === "locked" ? `
+              <button class="btn btn-primary" disabled>המועד ננעל ✓</button>
+              <a class="btn btn-secondary" href="${esc(mt.icsUrl)}" download>הורדת זימון (ICS)</a>
+              <button class="btn btn-ghost" data-act="reopen" data-mid="${esc(mt.id)}">פתיחת הסקר מחדש</button>` : `
+              <button class="btn btn-primary" data-act="lock" data-mid="${esc(mt.id)}" ${mt.canLock ? "" : "disabled"}>לנעול את המועד המוביל</button>`;
+    return `
+          <div style="margin-top:15px;padding-top:15px;border-top:1px solid var(--color-divider)">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
+              <div style="font-size:26px;font-weight:700">${esc(mt.title)}</div>
+              <span class="tag tag-accent">${esc(mt.tag)}</span>
+            </div>
+            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:4px">${esc(mt.statusLine)}</div>${mt.pendingNames.length && mt.status !== "locked" ? `
+            <div style="font-size:15px;color:var(--color-accent-2-700);margin-top:4px">ממתינים לתשובה: ${esc(mt.pendingNames.join(", "))}</div>` : ""}
+
+            <div style="margin-top:20px;display:flex;flex-direction:column;gap:15px" aria-live="polite">${rankedList(mt, 14)}
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap;align-items:center">${buttons}
+            </div>
+
+            <div style="margin-top:20px">
+              <div style="font-size:13px;letter-spacing:0.12em;color:var(--color-neutral-500)">קישורים אישיים למוזמנים</div>${inviteeRows(mt)}
+            </div>
+          </div>`;
+  }
+
+  function draftPanel(mt) {
+    const md = mdraft(mt.id);
+    const dayOpts = data.days.map((dd, i) => {
+      const st = chip(md.day === i);
+      return `
+                <button data-act="mslot-day" data-mid="${esc(mt.id)}" data-v="${i}" style="cursor:pointer;padding:7px 14px;font-size:15px;border-radius:var(--radius-md);border:1px solid ${st.bd};background:${st.bg};color:${st.fg}">${esc(dd.kicker)}</button>`;
+    }).join("");
+    const slotRows = mt.slots.map(s => `
+              <div style="font-size:16px;padding:5px 0;border-top:1px solid var(--color-divider)">${esc(s.dayLabel)} <span dir="ltr" style="unicode-bidi:isolate;font-variant-numeric:tabular-nums">${esc(s.range)}</span>${s.conflict ? ` <span style="font-size:13px;color:var(--color-accent-2-700)">· מתנגש עם „${esc(s.conflictWith)}”</span>` : ""}</div>`).join("");
+    return `
+          <div style="margin-top:30px;padding-top:15px;border-top:1px solid var(--color-divider)">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
+              <div style="font-size:22px">${esc(mt.title)}</div>
+              <span class="tag tag-neutral">טיוטה</span>
+            </div>
+            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:4px">${esc(mt.statusLine)}</div>${slotRows ? `
+            <div style="margin-top:12px">${slotRows}
+            </div>` : ""}
+
+            <div style="margin-top:15px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${dayOpts}
+              <input class="input" type="time" data-mid="${esc(mt.id)}" data-field="time" value="${esc(md.time)}" style="max-width:130px">
+              <button class="btn btn-secondary" data-act="slot-add" data-mid="${esc(mt.id)}">הוספת מועד</button>
+            </div>
+
+            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:15px">מוזמנים: ${esc(mt.invitees.map(v => v.name).join(", ") || "אין עדיין")}</div>
+            <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+              <input class="input" data-mid="${esc(mt.id)}" data-field="invitee" value="${esc(md.invitee)}" placeholder="שם המוזמן" style="max-width:220px">
+              <button class="btn btn-secondary" data-act="invitee-add" data-mid="${esc(mt.id)}">הוספת מוזמן</button>
+            </div>
+
+            <div style="margin-top:15px">
+              <button class="btn btn-primary" data-act="open-meeting" data-mid="${esc(mt.id)}" ${mt.slots.length && mt.invitees.length ? "" : "disabled"}>פתיחת הסקר ושליחת הקישורים</button>
+            </div>
+          </div>`;
   }
 
   function desk() {
     const dayTasks = data.tasks.filter(t => t.day === view.day);
     const doneLine = dayTasks.filter(t => t.done).length + " מתוך " + dayTasks.length + " הושלמו";
-    const repliedTag = (data.others + (data.submitted ? 1 : 0)) + " מתוך " + data.invited + " השיבו";
-    const pollStatus = data.locked
-      ? "המועד ננעל ונשלחו זימונים"
-      : "הקישור נשלח אתמול ב-16:40 · נסגר ביום שלישי בצהריים";
 
     return `
     <div>
@@ -246,29 +354,9 @@ ${taskGroups()}
           </div>
 
           <h2 style="margin:50px 0 0;font-size:15px;letter-spacing:0.16em">תיאום מול הצוות</h2>
-
-          <div style="margin-top:15px;padding-top:15px;border-top:1px solid var(--color-divider)">
-            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
-              <div style="font-size:26px;font-weight:700">${esc(MEETING_TITLE)}</div>
-              <span class="tag tag-accent">${esc(repliedTag)}</span>
-            </div>
-            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:4px">${esc(pollStatus)}</div>
-
-            <div style="margin-top:20px;display:flex;flex-direction:column;gap:15px">${rankedList(14)}
-            </div>
-
-            <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap">
-              <button class="btn btn-primary" data-act="lock">${data.locked ? "המועד ננעל ✓" : "לנעול את המועד המוביל"}</button>
-              <button class="btn btn-ghost" data-act="screen" data-screen="invite">לצפייה בקישור ששלחתי</button>
-            </div>
-          </div>
-
-          <div style="margin-top:30px;padding-top:15px;border-top:1px solid var(--color-divider)">
-            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
-              <div style="font-size:22px">סיור באולם הכנס</div>
-              <span class="tag tag-neutral">טיוטה</span>
-            </div>
-            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:4px">טרם נשלח · 6 מוזמנים, לא נבחרו מועדים</div>
+${data.meetings.map(meetingPanel).join("")}
+          <div style="margin-top:20px">
+            <button class="btn btn-ghost" data-act="meet">+ פגישה חדשה לתיאום</button>
           </div>
         </div>
       </div>
@@ -276,28 +364,39 @@ ${taskGroups()}
   }
 
   function invite() {
+    const mt = data.meeting;
+    const open = mt.status === "open";
+    const banner = mt.status === "locked" ? `
+        <div style="margin-top:25px;padding:12px 16px;border:1px solid var(--color-accent-700);background:var(--color-accent-100);font-size:17px">המועד נקבע: ${esc(mt.lockedLabel)}</div>` : mt.status === "closed" ? `
+        <div style="margin-top:25px;padding:12px 16px;border:1px solid var(--color-accent-2-700);background:var(--color-accent-2-100);color:var(--color-accent-2-700);font-size:17px">הסקר נסגר ואי אפשר לעדכן תשובות.</div>` : mt.status === "draft" ? `
+        <div style="margin-top:25px;padding:12px 16px;border:1px solid var(--color-neutral-400);font-size:17px">הסקר עוד לא נפתח — המועדים יופיעו כאן.</div>` : "";
+
     const slots = data.slots.map(s => `
             <div style="display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center;padding:16px 0;border-top:1px solid var(--color-divider)">
               <div>
-                <div style="font-size:23px;line-height:1.2">${esc(s.day)} <span dir="ltr" style="unicode-bidi:isolate;font-variant-numeric:tabular-nums">${esc(s.range)}</span></div>
+                <div style="font-size:23px;line-height:1.2">${esc(s.dayLabel)} <span dir="ltr" style="unicode-bidi:isolate;font-variant-numeric:tabular-nums">${esc(s.range)}</span></div>
                 <div style="font-size:15px;color:var(--color-neutral-600);margin-top:2px">${esc(s.no.length
                   ? "כבר ענו: " + s.yes + " מתאים · חסומים: " + s.no.join(", ")
-                  : "כבר ענו: " + s.yes + " מתאים" + (s.maybe ? " · " + s.maybe + " אולי" : ""))}</div>
+                  : s.answered
+                    ? "כבר ענו: " + s.yes + " מתאים" + (s.maybe ? " · " + s.maybe + " אולי" : "")
+                    : "אין עדיין תשובות")}</div>
               </div>
               <div style="display:flex;gap:8px">${CHOICES.map(c => {
-                const st = chip(view.votes[s.id] === c.v, c.v === "no");
+                const on = view.votes[s.id] === c.v;
+                const st = chip(on, c.v === "no");
                 return `
-                <button data-act="vote" data-slot="${esc(s.id)}" data-v="${c.v}" style="cursor:pointer;padding:8px 16px;font-size:16px;border-radius:var(--radius-md);border:1px solid ${st.bd};background:${st.bg};color:${st.fg}">${esc(c.label)}</button>`;
+                <button data-act="vote" data-slot="${esc(s.id)}" data-v="${c.v}" aria-pressed="${on}" ${open ? "" : "disabled"} style="cursor:${open ? "pointer" : "default"};opacity:${open ? "1" : "0.5"};padding:8px 16px;font-size:16px;border-radius:var(--radius-md);border:1px solid ${st.bd};background:${st.bg};color:${st.fg}">${esc(c.label)}</button>`;
               }).join("")}
               </div>
             </div>`).join("");
 
+    const canSubmit = open && Object.keys(view.votes).length;
     return `
     <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:60px;align-items:start">
       <div style="max-width:620px">
         <div style="font-size:14px;letter-spacing:0.14em;color:var(--color-accent-2-700);font-weight:700">הזמנה לתיאום</div>
-        <h2 style="margin:8px 0 0;font-size:44px;line-height:1.05;font-weight:900">${esc(MEETING_TITLE)}</h2>
-        <div style="font-size:18px;color:var(--color-neutral-700);margin-top:10px">${esc(MEETING_SUB)}</div>
+        <h2 style="margin:8px 0 0;font-size:44px;line-height:1.05;font-weight:900">${esc(mt.title)}</h2>
+        <div style="font-size:18px;color:var(--color-neutral-700);margin-top:10px">${esc(mt.sub)}</div>${banner}
 
         <div style="margin-top:40px">${slots}
         </div>
@@ -305,19 +404,19 @@ ${taskGroups()}
         <div style="margin-top:35px;display:flex;gap:15px;align-items:flex-end;flex-wrap:wrap">
           <div class="field" style="flex:1;min-width:240px">
             <label for="nm">השם שלכם</label>
-            <input class="input" id="nm" value="${esc(data.guestName)}">
+            <input class="input" id="nm" value="${esc(view.name)}" ${open ? "" : "disabled"}>
           </div>
-          <button class="btn btn-primary" data-act="submit">${data.submitted ? "עדכון התשובה" : "שליחת הזמינות"}</button>
+          <button class="btn btn-primary" data-act="submit" ${canSubmit ? "" : "disabled"}>${data.me.submitted ? "עדכון התשובה" : "שליחת הזמינות"}</button>
         </div>
-${data.submitted ? `
-        <div style="margin-top:25px;font-size:18px;color:var(--color-accent-2-700)">התשובה נקלטה. יעל תראה את השינוי בדירוג מיד.</div>` : ""}
+${data.me.submitted && open ? `
+        <div style="margin-top:25px;font-size:18px;color:var(--color-accent-2-700)">התשובה נקלטה. כל שינוי נוסף מתעדכן בדירוג מיד.</div>` : ""}
       </div>
 
       <div>
         <h3 style="margin:0;font-size:15px;letter-spacing:0.16em">המועד המוביל כרגע</h3>
-        <div style="margin-top:15px;display:flex;flex-direction:column;gap:15px">${rankedList(10)}
+        <div style="margin-top:15px;display:flex;flex-direction:column;gap:15px" aria-live="polite">${rankedList(data, 10)}
         </div>
-        <div style="margin-top:30px;font-size:15px;color:var(--color-neutral-600);text-wrap:pretty">הדירוג מתעדכן עם כל תשובה. אין צורך בחשבון — הקישור פתוח עד יום שלישי בצהריים.</div>
+        <div style="margin-top:30px;font-size:15px;color:var(--color-neutral-600);text-wrap:pretty">${esc(mt.footNote)}</div>
       </div>
     </div>`;
   }
@@ -327,7 +426,7 @@ ${data.submitted ? `
                 <button data-act="${act}" data-v="${esc(o.v)}" style="cursor:pointer;padding:7px 14px;font-size:15px;border-radius:var(--radius-md);border:1px solid ${o.bd};background:${o.bg};color:${o.fg}">${esc(o.label)}</button>`).join("");
   }
 
-  function dialog() {
+  function taskDialog() {
     const d = view.draft;
     const isTask = view.dialog === "task";
     const projectOpts = data.projects.map(p => ({ v: p.id, label: p.label, ...chip(d.proj === p.id) }));
@@ -335,8 +434,6 @@ ${data.submitted ? `
     const dayOpts = data.days.map((dd, i) => ({ v: i, label: dd.kicker, ...chip(d.day === i) }));
 
     return `
-    <div class="dialog-backdrop" style="position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;z-index:50;padding:30px;overflow:auto" data-act="close">
-      <div class="dialog" dir="rtl" style="width:min(560px,92vw);text-align:right;padding:30px;max-height:calc(100vh - 60px);overflow:auto;margin:auto">
         <div style="font-size:13px;letter-spacing:0.14em;color:var(--color-accent-700);font-weight:700">${isTask ? "עריכת משימה" : "משימה חדשה"}</div>
         <h3 class="dialog-title" style="margin:6px 0 0;font-size:30px;font-weight:900">${isTask ? "פרטי המשימה" : "מה עוד צריך לקרות היום?"}</h3>
 
@@ -374,7 +471,41 @@ ${data.submitted ? `
           <button class="btn btn-primary" data-act="save">${isTask ? "שמירה" : "הוספה ליום"}</button>
           <button class="btn btn-ghost" data-act="close">ביטול</button>${isTask ? `
           <button class="btn btn-ghost" data-act="defer" style="color:var(--color-accent-2-700)">דחיית המשימה למחר</button>` : ""}
+        </div>`;
+  }
+
+  function meetDialog() {
+    const d = view.meetDraft;
+    const durOpts = DURATIONS.map(x => ({ v: x, label: x + " דקות", ...chip(d.duration === x) }));
+    return `
+        <div style="font-size:13px;letter-spacing:0.14em;color:var(--color-accent-700);font-weight:700">פגישה חדשה</div>
+        <h3 class="dialog-title" style="margin:6px 0 0;font-size:30px;font-weight:900">מה מתאמים?</h3>
+
+        <div class="dialog-body" style="margin-top:20px">
+          <div class="field">
+            <label for="mt">שם הפגישה</label>
+            <input class="input" id="mt" value="${esc(d.title)}">
+          </div>
+
+          <div style="margin-top:20px">
+            <div style="font-size:13px;letter-spacing:0.12em;margin-bottom:8px">משך</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">${chipRow("meet-dur", durOpts)}
+            </div>
+          </div>
+
+          <div style="margin-top:15px;font-size:15px;color:var(--color-neutral-600)">הפגישה נשמרת כטיוטה — מועדים ומוזמנים מוסיפים בכרטיס שלה, ואז פותחים את הסקר.</div>
         </div>
+
+        <div class="dialog-actions" style="display:flex;gap:10px;margin-top:30px;justify-content:flex-start">
+          <button class="btn btn-primary" data-act="meet-create">יצירת טיוטה</button>
+          <button class="btn btn-ghost" data-act="close">ביטול</button>
+        </div>`;
+  }
+
+  function dialog() {
+    return `
+    <div class="dialog-backdrop" style="position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;z-index:50;padding:30px;overflow:auto" data-act="close">
+      <div class="dialog" dir="rtl" style="width:min(560px,92vw);text-align:right;padding:30px;max-height:calc(100vh - 60px);overflow:auto;margin:auto">${view.dialog === "meet" ? meetDialog() : taskDialog()}
       </div>
     </div>`;
   }
@@ -391,7 +522,7 @@ ${data.submitted ? `
 <div dir="rtl" lang="he" style="min-height:100vh;background:var(--color-bg);color:var(--color-text);font-family:'Frank Ruhl Libre',var(--font-body);padding:40px 40px 80px">
 <div style="max-width:1200px;margin:0 auto">
 ${masthead()}
-${view.screen === "desk" ? desk() : invite()}
+${data.role === "invitee" ? invite() : desk()}
 ${view.dialog ? dialog() : ""}
 </div>
 </div>`;
@@ -408,18 +539,28 @@ ${view.dialog ? dialog() : ""}
   // ── interaction ────────────────────────────────────────────────────────────
   const setDraft = patch => { Object.assign(view.draft, patch); render(); };
 
+  async function copyLink(link) {
+    const url = location.origin + link;
+    try {
+      await navigator.clipboard.writeText(url);
+      view.flash = "הקישור הועתק: " + url;
+    } catch (_) {
+      window.prompt("העתיקו את הקישור:", url);
+      view.flash = "";
+    }
+    render();
+  }
+
   root.addEventListener("click", e => {
     const el = e.target.closest("[data-act]");
-    if (!el) return;
+    if (!el || el.disabled) return;
     const act = el.dataset.act;
+    const mid = el.dataset.mid;
 
     // The backdrop closes; a click that started inside the dialog does not.
     if (act === "close" && el.classList.contains("dialog-backdrop") && e.target !== el) return;
 
     switch (act) {
-      case "screen":
-        view.screen = el.dataset.screen;
-        return render();
       case "day":
         view.day = Number(el.dataset.i);
         return render();
@@ -460,23 +601,63 @@ ${view.dialog ? dialog() : ""}
         return id ? send("/api/tasks/defer", { id }) : render();
       }
       case "lock":
-        return send("/api/meeting/lock", {});
+        return send("/api/meeting/lock", { meeting: mid });
+      case "reopen":
+        return send("/api/meeting/reopen", { meeting: mid });
+      case "copy":
+        return copyLink(el.dataset.link);
+      case "mslot-day":
+        mdraft(mid).day = Number(el.dataset.v);
+        return render();
+      case "slot-add": {
+        const md = mdraft(mid);
+        if (!md.time) { view.flash = "בחרו שעה למועד המוצע"; return render(); }
+        const start = md.time;
+        md.time = "";
+        return send("/api/meeting/slot/add", { meeting: mid, day: md.day, start });
+      }
+      case "invitee-add": {
+        const md = mdraft(mid);
+        const name = md.invitee.trim();
+        if (!name) { view.flash = "כתבו את שם המוזמן"; return render(); }
+        md.invitee = "";
+        return send("/api/meeting/invitee/add", { meeting: mid, name });
+      }
+      case "open-meeting":
+        return send("/api/meeting/open", { meeting: mid });
+      case "meet":
+        view.dialog = "meet";
+        view.meetDraft = { title: "", duration: 45 };
+        return render();
+      case "meet-dur":
+        view.meetDraft.duration = Number(el.dataset.v);
+        return render();
+      case "meet-create": {
+        const d = view.meetDraft;
+        if (!d.title.trim()) { view.flash = "לפגישה צריך שם"; view.dialog = null; return render(); }
+        view.dialog = null;
+        return send("/api/meeting/create", { title: d.title, duration: d.duration });
+      }
       case "vote": {
+        if (data.meeting.status !== "open") return;
         view.votes[el.dataset.slot] = el.dataset.v;
         // Before sending, answers are just a selection; after, every change is
         // an update the manager sees straight away.
-        return data.submitted ? saveAvailability({}) : render();
+        return data.me.submitted ? saveAvailability({}) : render();
       }
       case "submit":
+        if (!Object.keys(view.votes).length) return;
         return saveAvailability({ submitted: true });
     }
   });
 
   root.addEventListener("input", e => {
-    const id = e.target.id;
-    if (id === "tt") view.draft.title = e.target.value;
-    else if (id === "tc") view.draft.ctx = e.target.value;
-    else if (id === "nm") { data.guestName = e.target.value; render(); }
+    const t = e.target;
+    if (t.id === "tt") view.draft.title = t.value;
+    else if (t.id === "tc") view.draft.ctx = t.value;
+    else if (t.id === "mt") view.meetDraft.title = t.value;
+    else if (t.id === "nm") view.name = t.value;
+    else if (t.dataset.mid && t.dataset.field) mdraft(t.dataset.mid)[t.dataset.field] = t.value;
   });
 
   load().catch(err => {
