@@ -429,15 +429,37 @@ def coerce_task_patch(body):
     return patch
 
 
+def create_project(body, now=None):
+    label = str(body.get("label") or "").strip()[:60]
+    if not label:
+        raise ApiError("לפרויקט צריך שם")
+    projects = read_table("projects")
+    if any(p["label"] == label for p in projects):
+        raise ApiError("כבר יש פרויקט בשם הזה", 409)
+    ids = {p["id"] for p in projects}
+    n = 1
+    while f"p{n}" in ids:
+        n += 1
+    projects.append({"id": f"p{n}", "label": label})
+    write_table("projects", projects)
+
+
+def known_proj(pid):
+    return any(p["id"] == pid for p in read_table("projects"))
+
+
 def create_task(body, now=None):
     tasks = read_tasks()
     patch = coerce_task_patch(body)
     if not patch.get("title", "").strip():
         return
+    proj = patch.get("proj", "")
+    if not known_proj(proj):
+        proj = read_table("projects")[0]["id"]
     task = {
         "id": max([t["id"] for t in tasks], default=0) + 1,
         "day": patch.get("day", 0),
-        "proj": patch.get("proj", "fc"),
+        "proj": proj,
         "pri": patch.get("pri", 2),
         "title": patch["title"],
         "ctx": patch.get("ctx", ""),
@@ -449,6 +471,8 @@ def create_task(body, now=None):
 def update_task(body, now=None):
     task_id = int(body["id"])
     patch = coerce_task_patch(body)
+    if "proj" in patch and not known_proj(patch["proj"]):
+        del patch["proj"]
     tasks = read_tasks()
     for t in tasks:
         if t["id"] == task_id:
@@ -700,6 +724,7 @@ ROUTES = {
     "/api/tasks/update": update_task,
     "/api/tasks/toggle": toggle_task,
     "/api/tasks/defer": defer_task,
+    "/api/project/create": create_project,
     "/api/availability": save_availability,
     "/api/meeting/lock": lock_meeting,
     "/api/meeting/reopen": reopen_meeting,
