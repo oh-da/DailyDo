@@ -1,25 +1,90 @@
-# CODING AGENTS: READ THIS FIRST
+# Daily Desk / לוח היום
 
-This is a **handoff bundle** from Claude Design (claude.ai/design).
+A manager's daily dashboard in Hebrew (RTL): today plus the next two days, tasks
+grouped by project and priority-ordered inside each group, the day's agenda, and
+a scheduling panel that ranks up to three meeting slots — best-for-everyone on
+top — from the answers invitees give on a shared availability page.
 
-A user mocked up designs in HTML/CSS/JS using an AI design tool, then exported this bundle so a coding agent can implement the designs for real.
+Two screens, one page:
 
-## What you should do — IMPORTANT
+- **לוח היום** — the manager's desk. Three-day rail, task list with a detail /
+  quick-add dialog, agenda, and the ranked slots with "lock in the top slot".
+- **עמוד הזמינות** — what an invitee sees. מתאים / אולי / לא per slot, with the
+  ranking updating live as answers come in.
 
-**Read the chat transcripts first.** There are 1 chat transcript(s) in `chats/`. The transcripts show the full back-and-forth between the user and the design assistant — they tell you **what the user actually wants** and **where they landed** after iterating. Don't skip them. The final HTML files are the output, but the chat is where the intent lives.
+Plain HTML/CSS/JS in the browser, a standard-library Python server behind it,
+and CSV files as the store.
 
-**Read `project/Daily Desk.dc.html` in full.** The user had this file open when they triggered the handoff, so it's almost certainly the primary design they want built. Read it top to bottom — don't skim. Then **follow its imports**: open every file it pulls in (shared components, CSS, scripts) so you understand how the pieces fit together before you start implementing.
+## Run it
 
-**If anything is ambiguous, ask the user to confirm before you start implementing.** It's much cheaper to clarify scope up front than to build the wrong thing.
+```bash
+python3 app/server.py            # http://127.0.0.1:8000
+python3 app/server.py --port 9000
+python3 app/server.py --reset    # rewrite the CSVs from app/seed.py, then serve
+```
 
-## About the design files
+No dependencies, no build step — Python 3.8+ and a browser.
 
-The design medium is **HTML/CSS/JS** — these are prototypes, not production code. Your job is to **recreate them pixel-perfectly** in whatever technology makes sense for the target codebase (React, Vue, native, whatever fits). Match the visual output; don't copy the prototype's internal structure unless it happens to fit.
+## How it fits together
 
-**Don't render these files in a browser or take screenshots unless the user asks you to.** Everything you need — dimensions, colors, layout rules — is spelled out in the source. Read the HTML and CSS directly; a screenshot won't tell you anything they don't.
+```
+app/
+  server.py          static files + JSON API; rewrites the CSVs per request
+  seed.py            the starting content (the design's own data)
+  data/*.csv         the store — created on first run, safe to edit by hand
+  static/
+    index.html       the shell: fonts, the design system, one script
+    app.js           both screens, all interaction, ranking arithmetic
+    broadsheet.css   the Broadsheet design system, copied from the handoff
+```
 
-## Bundle contents
+`data/` is written on first run and is not tracked in git; delete a file (or run
+with `--reset`) to get the seeded content back. The CSVs are the source of truth
+and are re-read on every request, so editing one by hand and reloading the page
+shows the change.
 
-- `README.md` — this file
-- `chats/` — conversation transcripts (read these!)
-- `project/` — the `Daily dashboard with availability coordination` project files (HTML prototypes, assets, components)
+| File | What's in it |
+| --- | --- |
+| `tasks.csv` | `id,day,proj,pri,title,ctx,done` — the to-do list |
+| `responses.csv` | `respondent,slot,choice` — one row per answer; the guest's rows are keyed `__guest__` |
+| `slots.csv` | the proposed meeting times |
+| `state.csv` | `locked`, `submitted`, `guest_name` |
+| `projects.csv`, `days.csv`, `agenda.csv` | the reference content the two screens display |
+
+### API
+
+All responses are the full state snapshot, so the page never has to guess what
+changed.
+
+| | |
+| --- | --- |
+| `GET /api/state` | everything both screens need |
+| `POST /api/tasks/create` | `{title, ctx, proj, pri, day}` |
+| `POST /api/tasks/update` | `{id, ...fields}` |
+| `POST /api/tasks/toggle` | `{id}` — done / not done |
+| `POST /api/tasks/defer` | `{id}` — push to the next day |
+| `POST /api/availability` | `{guestName, votes, submitted}` |
+| `POST /api/meeting/lock` | fixes the top-ranked slot into the agenda |
+
+### Ranking
+
+A `מתאים` counts two, an `אולי` counts one, a `לא` counts nothing; slots sort by
+that score and the top three are shown. The bar is the score against a perfect
+one, and the line underneath names whoever is blocked. Answers from the
+availability page only count once they have been sent — before that they are
+just a selection on screen.
+
+## Where this came from
+
+Designed in [Claude Design](https://claude.ai/design); the handoff bundle is
+kept alongside the implementation:
+
+- `project/Daily Desk.dc.html` — the prototype this was built from
+- `project/_ds/broadsheet-*/` — the Broadsheet design system it consumes
+- `chats/` — the design conversation
+- `HANDOFF.md` — the original bundle README
+
+The markup and inline styles in `app/static/app.js` are the prototype's,
+carried over as-is, so the running app matches the design pixel for pixel. The
+prototype's two configurable knobs — grouping (project vs. urgency) and whether
+completed tasks show — are constants at the top of `app.js`.

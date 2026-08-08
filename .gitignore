@@ -1,0 +1,6 @@
+# The CSV store is created on first run from app/seed.py
+app/data/*.csv
+app/data/*.tmp
+__pycache__/
+*.pyc
+.DS_Store
