@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/broadsheet-c9627296-246c-4968-8869-181b4c084c97/styles.css">
+<script src="_ds/broadsheet-c9627296-246c-4968-8869-181b4c084c97/_ds_bundle.js"></script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Frank+Ruhl+Libre:wght@400;500;700;900&display=swap">
+<style>
+  html,body{margin:0;background:var(--color-bg)}
+  body,input,button,textarea{font-family:"Frank Ruhl Libre",var(--font-body)}
+  a{color:var(--color-accent-700);text-decoration:none}
+  a:hover{color:var(--color-accent-600);text-decoration:underline}
+  :focus-visible{outline:2px solid var(--color-accent);outline-offset:2px}
+</style>
+</helmet>
+
+<div dir="rtl" lang="he" style="min-height:100vh;background:var(--color-bg);color:var(--color-text);font-family:'Frank Ruhl Libre',var(--font-body);padding:40px 40px 80px">
+<div style="max-width:1200px;margin:0 auto">
+
+  <div style="border-top:6px solid var(--color-text)"></div>
+  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:30px;padding:8px 0">
+    <div style="font-size:14px;letter-spacing:0.06em">{{ dateline }}</div>
+    <div style="font-size:14px;letter-spacing:0.06em;color:var(--color-neutral-700)">{{ screenName }}</div>
+  </div>
+  <div style="border-top:1px solid var(--color-text)"></div>
+
+  <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:30px;flex-wrap:wrap;padding:20px 0 30px">
+    <h1 style="margin:0;font-size:60px;line-height:0.95;letter-spacing:-0.01em;font-weight:900">{{ brand }}</h1>
+    <div style="display:flex;gap:10px;align-items:center">
+      <button class="btn btn-ghost" onClick="{{ goDesk }}" style="font-weight:{{ deskWeight }}">לוח היום</button>
+      <button class="btn btn-ghost" onClick="{{ goInvite }}" style="font-weight:{{ inviteWeight }}">עמוד הזמינות</button>
+    </div>
+  </div>
+
+  <sc-if value="{{ isDesk }}" hint-placeholder-val="{{ true }}">
+    <div>
+      <div style="display:flex;gap:30px;align-items:baseline;flex-wrap:wrap;padding-bottom:20px">
+        <sc-for list="{{ days }}" as="d" hint-placeholder-count="3">
+          <button onClick="{{ d.pick }}" style="background:none;border:none;padding:0 0 6px;cursor:pointer;text-align:right;border-bottom:3px solid {{ d.rule }};color:{{ d.fg }}">
+            <div style="font-size:13px;letter-spacing:0.14em">{{ d.kicker }}</div>
+            <div style="font-size:26px;line-height:1.2;font-weight:700">{{ d.label }}</div>
+            <div style="font-size:14px;color:var(--color-neutral-600)">{{ d.summary }}</div>
+          </button>
+        </sc-for>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.1fr 1fr;gap:60px;align-items:start">
+
+        <div>
+          <div style="display:flex;align-items:baseline;justify-content:space-between;gap:20px">
+            <h2 style="margin:0;font-size:15px;letter-spacing:0.16em">המשימות</h2>
+            <span style="font-size:14px;color:var(--color-neutral-700)">{{ doneLine }}</span>
+          </div>
+
+          <sc-for list="{{ groups }}" as="g" hint-placeholder-count="3">
+            <div style="margin-top:30px">
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px;margin-bottom:6px">
+                <div style="font-size:14px;letter-spacing:0.1em;color:var(--color-accent-700);font-weight:700">{{ g.label }}</div>
+                <div style="font-size:13px;color:var(--color-neutral-500)">{{ g.meta }}</div>
+              </div>
+              <sc-for list="{{ g.items }}" as="t" hint-placeholder-count="3">
+                <div style="display:grid;grid-template-columns:22px 1fr auto;gap:15px;align-items:start;padding:12px 0;border-top:1px solid var(--color-divider)">
+                  <button onClick="{{ t.toggle }}" aria-label="סמן כבוצע" style="width:20px;height:20px;margin-top:5px;padding:0;border:1px solid var(--color-text);border-radius:var(--radius-sm);cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1;background:{{ t.boxBg }};color:{{ t.boxFg }}">{{ t.mark }}</button>
+                  <button onClick="{{ t.open }}" style="background:none;border:none;padding:0;text-align:right;cursor:pointer;color:inherit">
+                    <div style="font-size:21px;line-height:1.3;text-wrap:pretty;color:{{ t.fg }};text-decoration:{{ t.strike }}">{{ t.title }}</div>
+                    <div style="font-size:15px;color:var(--color-neutral-600);margin-top:2px">{{ t.ctx }}</div>
+                  </button>
+                  <div style="font-size:13px;letter-spacing:0.08em;margin-top:6px;color:{{ t.priFg }}">{{ t.priLabel }}</div>
+                </div>
+              </sc-for>
+            </div>
+          </sc-for>
+
+          <div style="margin-top:30px;display:flex;gap:10px;align-items:center">
+            <button class="btn btn-secondary" onClick="{{ openAdd }}">הוספת משימה ליום זה</button>
+          </div>
+        </div>
+
+        <div>
+          <h2 style="margin:0;font-size:15px;letter-spacing:0.16em">סדר היום</h2>
+          <div style="margin-top:15px">
+            <sc-for list="{{ agenda }}" as="a" hint-placeholder-count="5">
+              <div style="display:grid;grid-template-columns:60px 1fr;gap:15px;align-items:baseline;padding:11px 0;border-top:1px solid var(--color-divider)">
+                <div style="font-size:16px;font-variant-numeric:tabular-nums;color:var(--color-neutral-600);direction:ltr;text-align:right">{{ a.time }}</div>
+                <div>
+                  <div style="font-size:21px;line-height:1.25;color:{{ a.fg }};font-style:{{ a.style }}">{{ a.title }}</div>
+                  <div style="font-size:15px;color:var(--color-neutral-600);margin-top:2px">{{ a.who }}</div>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+
+          <h2 style="margin:50px 0 0;font-size:15px;letter-spacing:0.16em">תיאום מול הצוות</h2>
+
+          <div style="margin-top:15px;padding-top:15px;border-top:1px solid var(--color-divider)">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
+              <div style="font-size:26px;font-weight:700">סקירת התחזית לרבעון ג׳</div>
+              <span class="tag tag-accent">{{ repliedTag }}</span>
+            </div>
+            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:4px">{{ pollStatus }}</div>
+
+            <div style="margin-top:20px;display:flex;flex-direction:column;gap:15px">
+              <sc-for list="{{ ranked }}" as="r" hint-placeholder-count="3">
+                <div style="padding-top:12px;border-top:1px solid var(--color-divider)">
+                  <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
+                    <div style="font-size:13px;letter-spacing:0.14em;color:{{ r.rankFg }};font-weight:700">{{ r.rankLabel }}</div>
+                    <div style="font-size:14px;color:var(--color-neutral-600)">{{ r.countLine }}</div>
+                  </div>
+                  <div style="font-size:{{ r.size }};line-height:1.2;margin-top:4px;font-weight:{{ r.weight }}">{{ r.whenDay }} <span dir="ltr" style="unicode-bidi:isolate;font-variant-numeric:tabular-nums">{{ r.whenRange }}</span></div>
+                  <div style="height:6px;background:var(--color-neutral-200);margin-top:8px">
+                    <div style="height:6px;width:{{ r.pct }};background:{{ r.barBg }}"></div>
+                  </div>
+                  <div style="font-size:15px;color:var(--color-neutral-700);margin-top:6px">{{ r.note }}</div>
+                </div>
+              </sc-for>
+            </div>
+
+            <div style="display:flex;gap:10px;margin-top:20px;flex-wrap:wrap">
+              <button class="btn btn-primary" onClick="{{ lockIn }}">{{ lockLabel }}</button>
+              <button class="btn btn-ghost" onClick="{{ goInvite }}">לצפייה בקישור ששלחתי</button>
+            </div>
+          </div>
+
+          <div style="margin-top:30px;padding-top:15px;border-top:1px solid var(--color-divider)">
+            <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
+              <div style="font-size:22px">סיור באולם הכנס</div>
+              <span class="tag tag-neutral">טיוטה</span>
+            </div>
+            <div style="font-size:15px;color:var(--color-neutral-700);margin-top:4px">טרם נשלח · 6 מוזמנים, לא נבחרו מועדים</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ isInvite }}" hint-placeholder-val="{{ true }}">
+    <div style="display:grid;grid-template-columns:1.2fr 0.8fr;gap:60px;align-items:start">
+      <div style="max-width:620px">
+        <div style="font-size:14px;letter-spacing:0.14em;color:var(--color-accent-2-700);font-weight:700">הזמנה לתיאום</div>
+        <h2 style="margin:8px 0 0;font-size:44px;line-height:1.05;font-weight:900">סקירת התחזית לרבעון ג׳</h2>
+        <div style="font-size:18px;color:var(--color-neutral-700);margin-top:10px">מאת יעל ברק · 45 דקות · שעון ישראל · סמנו כל מועד שמתאים לכם</div>
+
+        <div style="margin-top:40px">
+          <sc-for list="{{ slots }}" as="s" hint-placeholder-count="5">
+            <div style="display:grid;grid-template-columns:1fr auto;gap:20px;align-items:center;padding:16px 0;border-top:1px solid var(--color-divider)">
+              <div>
+                <div style="font-size:23px;line-height:1.2">{{ s.whenDay }} <span dir="ltr" style="unicode-bidi:isolate;font-variant-numeric:tabular-nums">{{ s.whenRange }}</span></div>
+                <div style="font-size:15px;color:var(--color-neutral-600);margin-top:2px">{{ s.others }}</div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <sc-for list="{{ s.choices }}" as="c" hint-placeholder-count="3">
+                  <button onClick="{{ c.pick }}" style="cursor:pointer;padding:8px 16px;font-size:16px;border-radius:var(--radius-md);border:1px solid {{ c.bd }};background:{{ c.bg }};color:{{ c.fg }}">{{ c.label }}</button>
+                </sc-for>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+
+        <div style="margin-top:35px;display:flex;gap:15px;align-items:flex-end;flex-wrap:wrap">
+          <div class="field" style="flex:1;min-width:240px">
+            <label for="nm">השם שלכם</label>
+            <input class="input" id="nm" value="{{ guestName }}" onChange="{{ setGuestName }}">
+          </div>
+          <button class="btn btn-primary" onClick="{{ submitAvail }}">{{ submitLabel }}</button>
+        </div>
+
+        <sc-if value="{{ submitted }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top:25px;font-size:18px;color:var(--color-accent-2-700)">התשובה נקלטה. יעל תראה את השינוי בדירוג מיד.</div>
+        </sc-if>
+      </div>
+
+      <div>
+        <h3 style="margin:0;font-size:15px;letter-spacing:0.16em">המועד המוביל כרגע</h3>
+        <div style="margin-top:15px;display:flex;flex-direction:column;gap:15px">
+          <sc-for list="{{ ranked }}" as="r" hint-placeholder-count="3">
+            <div style="padding-top:12px;border-top:1px solid var(--color-divider)">
+              <div style="display:flex;align-items:baseline;justify-content:space-between;gap:15px">
+                <div style="font-size:13px;letter-spacing:0.14em;color:{{ r.rankFg }};font-weight:700">{{ r.rankLabel }}</div>
+                <div style="font-size:14px;color:var(--color-neutral-600)">{{ r.countLine }}</div>
+              </div>
+              <div style="font-size:{{ r.size }};line-height:1.2;margin-top:4px;font-weight:{{ r.weight }}">{{ r.whenDay }} <span dir="ltr" style="unicode-bidi:isolate;font-variant-numeric:tabular-nums">{{ r.whenRange }}</span></div>
+              <div style="height:6px;background:var(--color-neutral-200);margin-top:8px">
+                <div style="height:6px;width:{{ r.pct }};background:{{ r.barBg }}"></div>
+              </div>
+              <div style="font-size:15px;color:var(--color-neutral-700);margin-top:6px">{{ r.note }}</div>
+            </div>
+          </sc-for>
+        </div>
+        <div style="margin-top:30px;font-size:15px;color:var(--color-neutral-600);text-wrap:pretty">הדירוג מתעדכן עם כל תשובה. אין צורך בחשבון — הקישור פתוח עד יום שלישי בצהריים.</div>
+      </div>
+    </div>
+  </sc-if>
+
+  <sc-if value="{{ dialogOpen }}" hint-placeholder-val="{{ false }}">
+    <div class="dialog-backdrop" style="position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;z-index:50;padding:30px;overflow:auto" onClick="{{ closeDialog }}">
+      <div class="dialog" dir="rtl" style="width:min(560px,92vw);text-align:right;padding:30px;max-height:calc(100vh - 60px);overflow:auto;margin:auto" onClick="{{ stop }}">
+        <div style="font-size:13px;letter-spacing:0.14em;color:var(--color-accent-700);font-weight:700">{{ dialogKicker }}</div>
+        <h3 class="dialog-title" style="margin:6px 0 0;font-size:30px;font-weight:900">{{ dialogTitle }}</h3>
+
+        <div class="dialog-body" style="margin-top:20px">
+          <div class="field">
+            <label for="tt">מה צריך לקרות</label>
+            <input class="input" id="tt" value="{{ draftTitle }}" onChange="{{ setDraftTitle }}">
+          </div>
+
+          <div class="field" style="margin-top:20px">
+            <label for="tc">הערה / הקשר</label>
+            <input class="input" id="tc" value="{{ draftCtx }}" onChange="{{ setDraftCtx }}">
+          </div>
+
+          <div style="margin-top:20px">
+            <div style="font-size:13px;letter-spacing:0.12em;margin-bottom:8px">פרויקט</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <sc-for list="{{ projectOpts }}" as="p" hint-placeholder-count="3">
+                <button onClick="{{ p.pick }}" style="cursor:pointer;padding:7px 14px;font-size:15px;border-radius:var(--radius-md);border:1px solid {{ p.bd }};background:{{ p.bg }};color:{{ p.fg }}">{{ p.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+
+          <div style="margin-top:20px">
+            <div style="font-size:13px;letter-spacing:0.12em;margin-bottom:8px">דחיפות</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <sc-for list="{{ priOpts }}" as="p" hint-placeholder-count="3">
+                <button onClick="{{ p.pick }}" style="cursor:pointer;padding:7px 14px;font-size:15px;border-radius:var(--radius-md);border:1px solid {{ p.bd }};background:{{ p.bg }};color:{{ p.fg }}">{{ p.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+
+          <div style="margin-top:20px">
+            <div style="font-size:13px;letter-spacing:0.12em;margin-bottom:8px">יום</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <sc-for list="{{ dayOpts }}" as="p" hint-placeholder-count="3">
+                <button onClick="{{ p.pick }}" style="cursor:pointer;padding:7px 14px;font-size:15px;border-radius:var(--radius-md);border:1px solid {{ p.bd }};background:{{ p.bg }};color:{{ p.fg }}">{{ p.label }}</button>
+              </sc-for>
+            </div>
+          </div>
+        </div>
+
+        <div class="dialog-actions" style="display:flex;gap:10px;margin-top:30px;justify-content:flex-start">
+          <button class="btn btn-primary" onClick="{{ saveDraft }}">{{ saveLabel }}</button>
+          <button class="btn btn-ghost" onClick="{{ closeDialog }}">ביטול</button>
+          <sc-if value="{{ isTaskDialog }}" hint-placeholder-val="{{ false }}">
+            <button class="btn btn-ghost" onClick="{{ deferDraft }}" style="color:var(--color-accent-2-700)">דחיית המשימה למחר</button>
+          </sc-if>
+        </div>
+      </div>
+    </div>
+  </sc-if>
+
+</div>
+</div>
+
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;brandName&quot;:{&quot;editor&quot;:&quot;text&quot;,&quot;default&quot;:&quot;לוח היום&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;grouping&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;פרויקט&quot;,&quot;דחיפות&quot;],&quot;default&quot;:&quot;פרויקט&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;showCompleted&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:true,&quot;tsType&quot;:&quot;boolean&quot;}}">
+const PROJECTS = [
+  { id: "fc", label: "תחזית רבעון ג׳" },
+  { id: "hr", label: "גיוס — מנהל/ת מוצר" },
+  { id: "tm", label: "תפעול הצוות" }
+];
+
+const DAYS = [
+  { kicker: "היום", label: "ראשון, 9.8", },
+  { kicker: "מחר", label: "שני, 10.8" },
+  { kicker: "מחרתיים", label: "שלישי, 11.8" }
+];
+
+const PRI = {
+  1: { label: "דחוף", fg: "var(--color-accent-2-700)" },
+  2: { label: "היום", fg: "var(--color-neutral-700)" },
+  3: { label: "אם יתפנה", fg: "var(--color-neutral-500)" }
+};
+
+const SEED_TASKS = [
+  { id: 1, day: 0, proj: "fc", pri: 1, title: "לאשר את הנחות ההכנסה של דנה", ctx: "חוסם את הישיבה של 14:00", done: false },
+  { id: 2, day: 0, proj: "fc", pri: 2, title: "לעבור על שקופיות 4–9", ctx: "טיוטה מוכנה בתיקייה המשותפת", done: false },
+  { id: 3, day: 0, proj: "fc", pri: 3, title: "לבקש מאיתי את נתוני הצבר", ctx: "נחמד שיהיה, לא חוסם", done: true },
+  { id: 4, day: 0, proj: "hr", pri: 1, title: "משוב על המועמדת רות — עד 12:00", ctx: "התחייבנו ל-48 שעות", done: false },
+  { id: 5, day: 0, proj: "hr", pri: 2, title: "לתאם סבב אחרון עם עמית", ctx: "צריך שלושה מראיינים", done: false },
+  { id: 6, day: 0, proj: "tm", pri: 2, title: "לסגור יעדים עם נועם באחד-על-אחד", ctx: "נדחה כבר פעמיים", done: false },
+  { id: 7, day: 0, proj: "tm", pri: 3, title: "לענות לשרשור התקציב", ctx: "12 הודעות מאתמול", done: false },
+  { id: 8, day: 1, proj: "fc", pri: 1, title: "להריץ את התרחיש השמרני", ctx: "לפני הישיבה עם הכספים", done: false },
+  { id: 9, day: 1, proj: "hr", pri: 2, title: "לשלוח הצעה לרות", ctx: "מותנה במשוב של היום", done: false },
+  { id: 10, day: 1, proj: "tm", pri: 2, title: "לכתוב סיכום שבועי לצוות", ctx: "לשלוח עד 17:00", done: false },
+  { id: 11, day: 2, proj: "fc", pri: 2, title: "לעדכן את התחזית אחרי הסקירה", ctx: "תלוי בהחלטות מהישיבה", done: false },
+  { id: 12, day: 2, proj: "tm", pri: 3, title: "לקבוע אחד-על-אחד לרבעון הבא", ctx: "חמישה אנשים", done: false }
+];
+
+const AGENDA = [
+  [
+    { time: "09:00", title: "עמידה יומית", who: "כל הצוות · 15 דקות" },
+    { time: "10:30", title: "אחד-על-אחד · נועם", who: "חדר ישיבות קטן" },
+    { time: "12:30", title: "חלון פנוי", who: "שעה ורבע ללא פגישות", quiet: true },
+    { time: "14:00", title: "סקירת התחזית לרבעון ג׳", who: "ממתין לאישור המועד", pending: true },
+    { time: "16:00", title: "ראיון · רות לוי", who: "סבב שלישי · עם עמית" }
+  ],
+  [
+    { time: "09:30", title: "סנכרון עם הכספים", who: "דנה ותמר" },
+    { time: "11:00", title: "חלון פנוי", who: "זמן לעבודה עמוקה", quiet: true },
+    { time: "15:00", title: "סקירת מוצר", who: "הנהלה מורחבת" }
+  ],
+  [
+    { time: "09:00", title: "עמידה יומית", who: "כל הצוות · 15 דקות" },
+    { time: "13:00", title: "אחד-על-אחד · תמר", who: "רבעוני" },
+    { time: "17:00", title: "שעה חופשית", who: "ללא פגישות", quiet: true }
+  ]
+];
+
+const SLOTS = [
+  { id: "s0", day: "ראשון 9.8 ·", range: "14:00–14:45", yes: 4, maybe: 0, no: [] },
+  { id: "s1", day: "ראשון 9.8 ·", range: "16:30–17:15", yes: 1, maybe: 1, no: ["תמר", "איתי"] },
+  { id: "s2", day: "שני 10.8 ·", range: "09:00–09:45", yes: 3, maybe: 1, no: [] },
+  { id: "s3", day: "שני 10.8 ·", range: "14:00–14:45", yes: 2, maybe: 2, no: [] },
+  { id: "s4", day: "שלישי 11.8 ·", range: "11:00–11:45", yes: 3, maybe: 0, no: ["איתי"] }
+];
+
+const CHOICES = [
+  { v: "yes", label: "מתאים" },
+  { v: "maybe", label: "אולי" },
+  { v: "no", label: "לא" }
+];
+
+class Component extends DCLogic {
+  state = {
+    screen: "desk",
+    day: 0,
+    tasks: SEED_TASKS.map(t => ({ ...t })),
+    votes: {},
+    submitted: false,
+    guestName: "דנה שגב",
+    locked: false,
+    dialog: null,
+    draft: { id: null, title: "", ctx: "", proj: "fc", pri: 2, day: 0 }
+  };
+
+  setDraft(patch) {
+    this.setState(s => ({ draft: { ...s.draft, ...patch } }));
+  }
+
+  scored() {
+    const answered = 4 + (this.state.submitted ? 1 : 0);
+    return SLOTS.map(s => {
+      const v = this.state.submitted ? this.state.votes[s.id] : null;
+      const yes = s.yes + (v === "yes" ? 1 : 0);
+      const maybe = s.maybe + (v === "maybe" ? 1 : 0);
+      const no = v === "no" ? s.no.concat([this.state.guestName || "אורח"]) : s.no;
+      return { ...s, yes, maybe, no, answered, score: yes * 2 + maybe };
+    }).sort((a, b) => b.score - a.score);
+  }
+
+  rankedVals() {
+    const top = this.scored().slice(0, 3);
+    const labels = ["הכי טוב לכולם", "חלופה שנייה", "חלופה שלישית"];
+    return top.map((s, i) => {
+      const pct = Math.round(((s.yes * 2 + s.maybe) / (s.answered * 2)) * 100);
+      const note = s.no.length
+        ? "לא מתאים ל" + s.no.join(" ול") + (s.maybe ? " · " + s.maybe + " עדיין בסימן שאלה" : "")
+        : (s.maybe ? s.maybe + " בסימן שאלה, אף אחד לא חסום" : "כולם פנויים");
+      return {
+        rankLabel: labels[i],
+        rankFg: i === 0 ? "var(--color-accent-2-700)" : "var(--color-neutral-600)",
+        whenDay: s.day,
+        whenRange: s.range,
+        size: i === 0 ? "30px" : "22px",
+        weight: i === 0 ? "700" : "400",
+        countLine: s.yes + " מתוך " + s.answered + " מתאים",
+        pct: pct + "%",
+        barBg: i === 0 ? "var(--color-accent-2)" : "var(--color-accent)",
+        note
+      };
+    });
+  }
+
+  renderVals() {
+    const st = this.state;
+    const grouping = this.props.grouping ?? "פרויקט";
+    const showDone = this.props.showCompleted ?? true;
+    const dayTasks = st.tasks
+      .filter(t => t.day === st.day)
+      .filter(t => showDone || !t.done);
+
+    const taskVals = t => ({
+      toggle: () => this.setState(s => ({ tasks: s.tasks.map(x => x.id === t.id ? { ...x, done: !x.done } : x) })),
+      open: () => this.setState({ dialog: "task", draft: { id: t.id, title: t.title, ctx: t.ctx, proj: t.proj, pri: t.pri, day: t.day } }),
+      mark: t.done ? "✓" : "",
+      boxBg: t.done ? "var(--color-text)" : "transparent",
+      boxFg: "var(--color-bg)",
+      fg: t.done ? "var(--color-neutral-500)" : "var(--color-text)",
+      strike: t.done ? "line-through" : "none",
+      title: t.title,
+      ctx: t.ctx,
+      priLabel: PRI[t.pri].label,
+      priFg: t.done ? "var(--color-neutral-400)" : PRI[t.pri].fg
+    });
+
+    const byPri = (a, b) => a.pri - b.pri || a.id - b.id;
+    let groups;
+    if (grouping === "דחיפות") {
+      groups = [1, 2, 3].map(p => {
+        const items = dayTasks.filter(t => t.pri === p).sort((a, b) => a.id - b.id);
+        return { label: PRI[p].label, meta: items.length + " משימות", items: items.map(taskVals) };
+      }).filter(g => g.items.length);
+    } else {
+      groups = PROJECTS.map(p => {
+        const items = dayTasks.filter(t => t.proj === p.id).sort(byPri);
+        const open = items.filter(t => !t.done).length;
+        return { label: p.label, meta: open ? open + " פתוחות" : "הכול סגור", items: items.map(taskVals) };
+      }).filter(g => g.items.length);
+    }
+
+    const doneCount = st.tasks.filter(t => t.day === st.day && t.done).length;
+    const totalCount = st.tasks.filter(t => t.day === st.day).length;
+
+    const chip = (on, accent2) => ({
+      bg: on ? (accent2 ? "var(--color-accent-2-100)" : "var(--color-accent-100)") : "transparent",
+      bd: on ? (accent2 ? "var(--color-accent-2-700)" : "var(--color-accent-700)") : "var(--color-neutral-400)",
+      fg: on ? (accent2 ? "var(--color-accent-2-700)" : "var(--color-accent-700)") : "var(--color-neutral-700)"
+    });
+
+    const d = this.state.draft;
+
+    return {
+      brand: this.props.brandName ?? "לוח היום",
+      dateline: "יום ראשון, 9 באוגוסט 2026 · יעל ברק · תל אביב",
+      screenName: st.screen === "desk" ? "תצוגת מנהלת" : "תצוגת מוזמן",
+      isDesk: st.screen === "desk",
+      isInvite: st.screen === "invite",
+      goDesk: () => this.setState({ screen: "desk" }),
+      goInvite: () => this.setState({ screen: "invite" }),
+      deskWeight: st.screen === "desk" ? "700" : "400",
+      inviteWeight: st.screen === "invite" ? "700" : "400",
+
+      days: DAYS.map((dd, i) => {
+        const open = st.tasks.filter(t => t.day === i && !t.done).length;
+        const meets = AGENDA[i].filter(a => !a.quiet).length;
+        return {
+          kicker: dd.kicker,
+          label: dd.label,
+          summary: open + " משימות · " + meets + " פגישות",
+          pick: () => this.setState({ day: i }),
+          rule: st.day === i ? "var(--color-text)" : "transparent",
+          fg: st.day === i ? "var(--color-text)" : "var(--color-neutral-500)"
+        };
+      }),
+
+      groups,
+      doneLine: doneCount + " מתוך " + totalCount + " הושלמו",
+      agenda: AGENDA[st.day].map(a => ({
+        time: a.time,
+        title: a.pending && st.locked ? "סקירת התחזית לרבעון ג׳ — נקבע" : a.title,
+        who: a.pending && st.locked ? "אושר · כל המשתתפים פנויים" : a.who,
+        fg: a.quiet ? "var(--color-neutral-500)" : "var(--color-text)",
+        style: a.pending && !st.locked ? "italic" : "normal"
+      })),
+
+      ranked: this.rankedVals(),
+      repliedTag: (st.submitted ? 5 : 4) + " מתוך 5 השיבו",
+      pollStatus: st.locked
+        ? "המועד ננעל ונשלחו זימונים"
+        : "הקישור נשלח אתמול ב-16:40 · נסגר ביום שלישי בצהריים",
+      lockLabel: st.locked ? "המועד ננעל ✓" : "לנעול את המועד המוביל",
+      lockIn: () => this.setState({ locked: true }),
+
+      slots: SLOTS.map(s => ({
+        whenDay: s.day,
+        whenRange: s.range,
+        others: s.no.length ? "כבר ענו: " + s.yes + " מתאים · חסומים: " + s.no.join(", ") : "כבר ענו: " + s.yes + " מתאים" + (s.maybe ? " · " + s.maybe + " אולי" : ""),
+        choices: CHOICES.map(c => {
+          const on = st.votes[s.id] === c.v;
+          const style = chip(on, c.v === "no");
+          return { label: c.label, pick: () => this.setState(x => ({ votes: { ...x.votes, [s.id]: c.v } })), ...style };
+        })
+      })),
+      guestName: st.guestName,
+      setGuestName: e => this.setState({ guestName: e.target.value }),
+      submitted: st.submitted,
+      submitLabel: st.submitted ? "עדכון התשובה" : "שליחת הזמינות",
+      submitAvail: () => this.setState({ submitted: true }),
+
+      dialogOpen: !!st.dialog,
+      isTaskDialog: st.dialog === "task",
+      dialogKicker: st.dialog === "task" ? "עריכת משימה" : "משימה חדשה",
+      dialogTitle: st.dialog === "task" ? "פרטי המשימה" : "מה עוד צריך לקרות היום?",
+      closeDialog: () => this.setState({ dialog: null }),
+      stop: e => e.stopPropagation(),
+      openAdd: () => this.setState({ dialog: "add", draft: { id: null, title: "", ctx: "", proj: "fc", pri: 2, day: st.day } }),
+      draftTitle: d.title,
+      draftCtx: d.ctx,
+      setDraftTitle: e => this.setDraft({ title: e.target.value }),
+      setDraftCtx: e => this.setDraft({ ctx: e.target.value }),
+      projectOpts: PROJECTS.map(p => ({ label: p.label, pick: () => this.setDraft({ proj: p.id }), ...chip(d.proj === p.id) })),
+      priOpts: [1, 2, 3].map(p => ({ label: PRI[p].label, pick: () => this.setDraft({ pri: p }), ...chip(d.pri === p, p === 1) })),
+      dayOpts: DAYS.map((dd, i) => ({ label: dd.kicker, pick: () => this.setDraft({ day: i }), ...chip(d.day === i) })),
+      saveLabel: st.dialog === "task" ? "שמירה" : "הוספה ליום",
+      saveDraft: () => this.setState(s => {
+        const dr = s.draft;
+        if (!dr.title.trim()) return { dialog: null };
+        if (dr.id) return { dialog: null, tasks: s.tasks.map(t => t.id === dr.id ? { ...t, ...dr } : t) };
+        const id = Math.max(0, ...s.tasks.map(t => t.id)) + 1;
+        return { dialog: null, tasks: s.tasks.concat([{ ...dr, id, done: false }]) };
+      }),
+      deferDraft: () => this.setState(s => ({
+        dialog: null,
+        tasks: s.tasks.map(t => t.id === s.draft.id ? { ...t, day: Math.min(2, t.day + 1) } : t)
+      }))
+    };
+  }
+}
+
+</script>
+</body>
+</html>
