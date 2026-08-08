@@ -82,6 +82,7 @@ from other browsers show up live.
 | `POST /api/tasks/update` | `{id, ...fields}` |
 | `POST /api/tasks/toggle` | `{id}` — done / not done |
 | `POST /api/tasks/defer` | `{id}` — push to the next day |
+| `POST /api/project/create` | `{label}` — a new project; also available inline in the task dialog |
 | `POST /api/availability` | `{token, votes, name, submitted}` — rejected once the poll is locked or past its deadline |
 | `POST /api/meeting/create` | `{title, duration}` — a new draft poll |
 | `POST /api/meeting/slot/add` | `{meeting, day, start}` — end time comes from the duration |

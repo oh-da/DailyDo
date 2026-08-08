@@ -259,6 +259,39 @@ class RoleScopingTests(Base):
         self.assertEqual(ctx.exception.status, 404)
 
 
+class ProjectTests(Base):
+    def test_create_project(self):
+        server.create_project({"label": "אתר חדש"})
+        snap = server.manager_snapshot(self.now)
+        p = next(x for x in snap["projects"] if x["label"] == "אתר חדש")
+        self.assertNotIn(p["id"], ("fc", "hr", "tm"))
+        server.create_project({"label": "עוד אחד"})
+        ids = [x["id"] for x in server.read_table("projects")]
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_empty_or_duplicate_label_rejected(self):
+        with self.assertRaises(ApiError):
+            server.create_project({"label": "  "})
+        server.create_project({"label": "אתר חדש"})
+        with self.assertRaises(ApiError):
+            server.create_project({"label": "אתר חדש"})
+
+    def test_task_with_new_project_groups_under_it(self):
+        server.create_project({"label": "אתר חדש"})
+        pid = next(p["id"] for p in server.read_table("projects") if p["label"] == "אתר חדש")
+        server.create_task({"title": "לבחור תבנית", "proj": pid, "day": 0})
+        task = next(t for t in server.read_tasks() if t["title"] == "לבחור תבנית")
+        self.assertEqual(task["proj"], pid)
+
+    def test_unknown_project_falls_back(self):
+        server.create_task({"title": "משימה תועה", "proj": "zzz", "day": 0})
+        task = next(t for t in server.read_tasks() if t["title"] == "משימה תועה")
+        self.assertEqual(task["proj"], server.read_table("projects")[0]["id"])
+        server.update_task({"id": task["id"], "proj": "zzz"})
+        task = next(t for t in server.read_tasks() if t["id"] == task["id"])
+        self.assertNotEqual(task["proj"], "zzz")
+
+
 class LifecycleTests(Base):
     def test_create_add_open_vote_roundtrip(self):
         server.create_meeting({"title": "תכנון רבעון", "duration": 30}, now=self.now)

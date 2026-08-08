@@ -39,6 +39,7 @@
     nameReady: false,
     dialog: null,           // "task" | "add" | "meet"
     draft: { id: null, title: "", ctx: "", proj: "fc", pri: 2, day: 0 },
+    projDraft: null,        // null = collapsed; a string = the new project's name being typed
     meetDraft: { title: "", duration: 45 },
     mdraft: {},             // per-draft-meeting inputs: {mid: {day, time, invitee}}
     flash: ""
@@ -450,7 +451,10 @@ ${data.me.submitted && open ? `
 
           <div style="margin-top:20px">
             <div style="font-size:13px;letter-spacing:0.12em;margin-bottom:8px">פרויקט</div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap">${chipRow("draft-proj", projectOpts)}
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">${chipRow("draft-proj", projectOpts)}${view.projDraft == null ? `
+                <button data-act="proj-new" style="cursor:pointer;padding:7px 14px;font-size:15px;border-radius:var(--radius-md);border:1px dashed var(--color-neutral-400);background:transparent;color:var(--color-neutral-600)">+ פרויקט חדש</button>` : `
+                <input class="input" id="np" value="${esc(view.projDraft)}" placeholder="שם הפרויקט" style="max-width:180px">
+                <button class="btn btn-secondary" data-act="proj-add">הוספה</button>`}
             </div>
           </div>
 
@@ -539,6 +543,19 @@ ${view.dialog ? dialog() : ""}
   // ── interaction ────────────────────────────────────────────────────────────
   const setDraft = patch => { Object.assign(view.draft, patch); render(); };
 
+  async function addProject() {
+    const label = (view.projDraft || "").trim();
+    if (!label) { view.flash = "כתבו את שם הפרויקט"; return render(); }
+    await send("/api/project/create", { label });
+    // On success the fresh snapshot holds the new project; select it for the task.
+    const p = data.projects.find(x => x.label === label);
+    if (p) {
+      view.draft.proj = p.id;
+      view.projDraft = null;
+      render();
+    }
+  }
+
   async function copyLink(link) {
     const url = location.origin + link;
     try {
@@ -570,16 +587,25 @@ ${view.dialog ? dialog() : ""}
         const t = data.tasks.find(x => x.id === Number(el.dataset.id));
         if (!t) return;
         view.dialog = "task";
+        view.projDraft = null;
         view.draft = { id: t.id, title: t.title, ctx: t.ctx, proj: t.proj, pri: t.pri, day: t.day };
         return render();
       }
       case "add":
         view.dialog = "add";
+        view.projDraft = null;
         view.draft = { id: null, title: "", ctx: "", proj: data.projects[0].id, pri: 2, day: view.day };
         return render();
       case "close":
         view.dialog = null;
+        view.projDraft = null;
         return render();
+      case "proj-new":
+        view.projDraft = "";
+        render();
+        return document.getElementById("np")?.focus();
+      case "proj-add":
+        return addProject();
       case "draft-proj":
         return setDraft({ proj: el.dataset.v });
       case "draft-pri":
@@ -657,7 +683,15 @@ ${view.dialog ? dialog() : ""}
     else if (t.id === "tc") view.draft.ctx = t.value;
     else if (t.id === "mt") view.meetDraft.title = t.value;
     else if (t.id === "nm") view.name = t.value;
+    else if (t.id === "np") view.projDraft = t.value;
     else if (t.dataset.mid && t.dataset.field) mdraft(t.dataset.mid)[t.dataset.field] = t.value;
+  });
+
+  root.addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target.id === "np") {
+      e.preventDefault();
+      addProject();
+    }
   });
 
   load().catch(err => {
